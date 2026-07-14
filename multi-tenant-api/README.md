@@ -7,7 +7,7 @@ A multi-tenant SaaS API where every tenant gets an isolated concurrency budget a
 | 1 | `mw/recover` | A panic in any handler returns a 500 instead of killing the process |
 | 2 | `mw/requestid` | Every request gets a stable `X-Request-ID`, used to correlate logs and audit events |
 | 3 | `mw/logger` | Structured access log for every request, authenticated or not |
-| 4 | `mw/jwt` | Verifies the bearer JWT with dependency-free HMAC (`HS256`) and populates `fh.Principal` (`sub` → actor ID, `tenant_id` → tenant claim) |
+| 4 | `fh-contrib/mw/jwt` | Verifies the bearer token (securetoken's HMAC-SHA256 `auth` purpose) and populates `fh.Principal` (`sub` → actor ID, `tenant_id` → tenant claim) |
 | 5 | `fh.RequireAuth()` | Rejects any request that reached this point without a Principal |
 | 6 | `mw/tenant` | Resolves the tenant ID — from the verified Principal's `tenant_id` claim first, falling back to the `X-Tenant-ID` header only when there's no Principal yet — and stores it in `Locals("tenant_id")` |
 | 7 | `mw/tenantlimit` | Caps concurrent in-flight requests *per tenant* (2 here) so one tenant saturating its own budget can't starve another tenant |
@@ -25,13 +25,15 @@ The server listens on `:18090`.
 
 ### Generate test JWTs
 
-`mw/jwt.Sign` is used here for illustration only — a real deployment issues tokens from an identity provider, not the API process itself.
+`main` signs two tokens on startup with `jwt.Sign` (fh-contrib) and prints them to the log — for illustration only, since a real deployment issues tokens from an identity provider, not the API process itself:
 
 ```go
-secret := []byte("dev-multi-tenant-api-secret-key!")
-tokenA, _ := jwt.Sign(map[string]any{"sub": "alice", "tenant_id": "tenant-a"}, secret, "HS256")
-tokenB, _ := jwt.Sign(map[string]any{"sub": "bob", "tenant_id": "tenant-b"}, secret, "HS256")
+claimsA := securetoken.NewAccessClaims("alice", time.Hour)
+claimsA.TenantID = "tenant-a"
+tokenA, _ := jwt.Sign(claimsA, jwtSecret)
 ```
+
+Copy `$TOKEN_A`/`$TOKEN_B` from the `tenant-a token (alice): ...` / `tenant-b token (bob): ...` lines it logs at startup.
 
 ### (a) Valid JWT succeeds
 
@@ -48,7 +50,7 @@ curl -i http://localhost:18090/api/projects
 curl -i http://localhost:18090/api/projects -H "Authorization: Bearer garbage.token.here"
 ```
 
-Observed: both return `401` (`mw/jwt`'s error handler responds before `fh.RequireAuth()` is ever reached).
+Observed: both return `401` (`fh-contrib/mw/jwt`'s error handler responds before `fh.RequireAuth()` is ever reached).
 
 ### (c) Per-tenant isolation
 
@@ -82,9 +84,9 @@ Observed: `201` then `200`, and `.fh-data/audit.jsonl` gains one line per mutati
 
 ## Adapting this
 
-- Swap `jwt.Config{Secret: ...}` for `KeyFunc`/`PublicKeys` to verify RS*/ES* tokens issued by an external identity provider instead of local HMAC signing.
+- Swap `jwt.Config{Key: ...}` for `PublicKey` + `Purpose: securetoken.PurposePublic` (Ed25519) to verify tokens issued by an external identity provider instead of local HMAC signing, or set `KeyFunc` for kid/footer-based key rotation via a `securetoken.KeyStore`.
 - Raise `tenantlimit.Config{Limit: ...}` per tenant plan/SLA by looking the limit up from a store inside a custom `Tenant` func instead of a single fixed value for all tenants.
 - Point `fh.AuditConfig.Sink` at a durable/append-only sink (e.g. wrap `FileAuditSink` with `fh.NewHashChainAuditSink` for tamper-evidence) instead of the default local JSONL file for production compliance requirements.
 - Add `tenant.Config{Validate: ...}` to check the resolved tenant against a known-tenant registry if requests can ever reach `mw/tenant` without a verified Principal (e.g. a public, unauthenticated route on the same tenant-scoped group).
 
-See [`mw/jwt/README.md`](../../mw/jwt/README.md), [`mw/tenant/README.md`](../../mw/tenant/README.md), [`mw/tenantlimit/README.md`](../../mw/tenantlimit/README.md), and [`mw/audit/README.md`](../../mw/audit/README.md) for the full API of each middleware.
+See [`fh-contrib/mw/jwt`](https://github.com/oarkflow/fh-contrib/tree/main/mw/jwt), [`mw/tenant/README.md`](../../mw/tenant/README.md), [`mw/tenantlimit/README.md`](../../mw/tenantlimit/README.md), and [`mw/audit/README.md`](../../mw/audit/README.md) for the full API of each middleware.

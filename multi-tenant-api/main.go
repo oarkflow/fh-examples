@@ -4,7 +4,8 @@
 //   - recover      panics in any handler return a 500 instead of killing the process
 //   - requestid    every request gets a stable X-Request-ID for tracing/audit correlation
 //   - logger       structured access log for every request, valid or not
-//   - jwt          verifies the bearer JWT (dependency-free HMAC) and populates fh.Principal
+//   - jwt          verifies the bearer token (fh-contrib's securetoken-backed
+//     HMAC-SHA256 "auth" purpose) and populates fh.Principal
 //   - tenant       resolves the tenant identity from the verified Principal's
 //     tenant_id claim (falling back to the X-Tenant-ID header only when
 //     there is no Principal yet), and stores it in Locals("tenant_id")
@@ -23,13 +24,14 @@ import (
 	"time"
 
 	"github.com/oarkflow/fh"
+	"github.com/oarkflow/fh-contrib/mw/jwt"
 	"github.com/oarkflow/fh/mw/audit"
-	"github.com/oarkflow/fh/mw/jwt"
 	"github.com/oarkflow/fh/mw/logger"
 	"github.com/oarkflow/fh/mw/recover"
 	"github.com/oarkflow/fh/mw/requestid"
 	"github.com/oarkflow/fh/mw/tenant"
 	"github.com/oarkflow/fh/mw/tenantlimit"
+	"github.com/oarkflow/securetoken"
 )
 
 // jwtSecret would come from configuration/secret storage in a real
@@ -37,6 +39,23 @@ import (
 var jwtSecret = []byte("dev-multi-tenant-api-secret-key!")
 
 func main() {
+	// Token generation belongs to an identity provider in a real deployment;
+	// it's done here only so the routes below are immediately curl-able.
+	claimsA := securetoken.NewAccessClaims("alice", time.Hour)
+	claimsA.TenantID = "tenant-a"
+	tokenA, err := jwt.Sign(claimsA, jwtSecret)
+	if err != nil {
+		log.Fatal(err)
+	}
+	claimsB := securetoken.NewAccessClaims("bob", time.Hour)
+	claimsB.TenantID = "tenant-b"
+	tokenB, err := jwt.Sign(claimsB, jwtSecret)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("tenant-a token (alice): %s", tokenA)
+	log.Printf("tenant-b token (bob):   %s", tokenB)
+
 	app := fh.NewWithConfig(fh.Config{
 		Audit: fh.AuditConfig{
 			Enabled:  true,
@@ -50,8 +69,8 @@ func main() {
 
 	api := app.Group("/api",
 		jwt.New(jwt.Config{
-			Secret:     jwtSecret,
-			Algorithms: []string{"HS256"},
+			Key:     jwtSecret,
+			Purpose: securetoken.PurposeAuth,
 			// SetPrincipal defaults to true, populating fh.Principal from
 			// the "sub" and "tenant_id" claims.
 		}),

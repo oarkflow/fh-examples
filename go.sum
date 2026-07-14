@@ -1,2 +1,6 @@
-github.com/oarkflow/fh v0.0.16 h1:Dv9iSinqmVPLJmX6rgC8JiZe7G7fdBremENcks0JPQ8=
-github.com/oarkflow/fh v0.0.16/go.mod h1:QEwj0yecHRKBp8aF4VoWIOLFRLtZU9MOJ/ja79UNtOY=
+github.com/oarkflow/fh v0.0.17 h1:ztvrvgf5PBoROvZLy2ajbAw6NI0jImu1LfVATarkWTc=
+github.com/oarkflow/fh v0.0.17/go.mod h1:QEwj0yecHRKBp8aF4VoWIOLFRLtZU9MOJ/ja79UNtOY=
+github.com/oarkflow/fh-contrib v0.0.4 h1:hbwrTbiXPjCt8rlxI5bPDdHdyW4y11d+tkIk1x36FYg=
+github.com/oarkflow/fh-contrib v0.0.4/go.mod h1:qEH7fd3dEbWWlNzXFPwWwdovd14lO7M1NgiwFIg+vtA=
+github.com/oarkflow/securetoken v0.0.2 h1:27GRaC+FVefXSwqzRiUezi81Zz7hHWeXevLt9/IA9qA=
+github.com/oarkflow/securetoken v0.0.2/go.mod h1:pn8pk6vD/iNcCXxVekLt44ndcyI+XuUrVcUkfZhtgIM=

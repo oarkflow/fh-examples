@@ -7,13 +7,13 @@ import (
 	"time"
 
 	"github.com/oarkflow/fh"
+	"github.com/oarkflow/fh-contrib/mw/jwt"
 	"github.com/oarkflow/fh/mw/adaptiveconcurrency"
 	"github.com/oarkflow/fh/mw/admin"
 	"github.com/oarkflow/fh/mw/backpressure"
 	"github.com/oarkflow/fh/mw/bulkhead"
 	"github.com/oarkflow/fh/mw/etag"
 	"github.com/oarkflow/fh/mw/hostguard"
-	"github.com/oarkflow/fh/mw/jwt"
 	"github.com/oarkflow/fh/mw/loadshed"
 	"github.com/oarkflow/fh/mw/maintenance"
 	"github.com/oarkflow/fh/mw/metrics"
@@ -27,6 +27,7 @@ import (
 	"github.com/oarkflow/fh/mw/validate"
 	"github.com/oarkflow/fh/mw/webhook"
 	"github.com/oarkflow/fh/pkg/storage/memory"
+	"github.com/oarkflow/securetoken"
 )
 
 type EmailJobRequest struct {
@@ -35,7 +36,22 @@ type EmailJobRequest struct {
 	Body    string `json:"body" validate:"required,min=1"`
 }
 
+// adminJWTSecret must be at least 32 bytes for securetoken's HMAC-SHA256
+// "auth" purpose; it would come from configuration/secret storage in a real
+// deployment.
+var adminJWTSecret = []byte("dev-production-admin-secret-key!")
+
 func main() {
+	// Token generation belongs to an identity provider in a real deployment;
+	// it's done here only so /admin-only is immediately curl-able.
+	adminClaims := securetoken.NewAccessClaims("root", time.Hour)
+	adminClaims.Roles = []string{"admin"}
+	adminToken, err := jwt.Sign(adminClaims, adminJWTSecret)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("admin token: %s", adminToken)
+
 	store := memory.New()
 	app := fh.NewProduction(
 		fh.WithReadTimeout(5*time.Second),
@@ -100,7 +116,7 @@ func main() {
 			return c.Status(fh.StatusAccepted).JSON(fh.Map{"job_id": id})
 		},
 	)
-	app.Get("/admin-only", jwt.New(jwt.Config{Secret: []byte("dev-secret")}), fh.RequireRole("admin"), func(c fh.Ctx) error { return c.JSON(fh.Map{"ok": true, "scope": "admin"}) })
+	app.Get("/admin-only", jwt.New(jwt.Config{Key: adminJWTSecret}), fh.RequireRole("admin"), func(c fh.Ctx) error { return c.JSON(fh.Map{"ok": true, "scope": "admin"}) })
 	app.Post("/webhook", webhook.New(webhook.Config{Secret: []byte("webhook-secret"), Prefix: "sha256"}), func(c fh.Ctx) error { return c.JSON(fh.Map{"accepted": true}) })
 
 	log.Fatal(app.Listen(":8080"))
